@@ -128,8 +128,25 @@ def racine(ouvertes):
     return lignes + [f"RewriteRule ^$ {base}/{repli}/ [R=302,L,E=LANGUE_RACINE:1]"]
 
 
+# En-têtes de sécurité (demande de l'infra du 11/12/2026). Garde IfModule : sans mod_headers, le site reste servi au
+# lieu de tomber en erreur 500. « always » : aussi sur les redirections (racine selon la langue, 301) et les erreurs.
+# HSTS seulement en HTTPS, direct ou terminé par un proxy (X-Forwarded-Proto, préprod derrière Traefik) ; sans
+# includeSubDomains, faute de connaître tous les sous-domaines de neur-on.ai.
+SECURITE = (
+    "# Sécurité : pas de devinette du type de fichier, pas d'affichage du site dans un cadre d'un autre site, adresse",
+    "# d'origine réduite au domaine vers les autres sites, HTTPS imposé au navigateur pendant un an (neur-on.ai seul).",
+    "<IfModule mod_headers.c>",
+    '  Header always set X-Content-Type-Options "nosniff"',
+    '  Header always set X-Frame-Options "SAMEORIGIN"',
+    '  Header always set Referrer-Policy "strict-origin-when-cross-origin"',
+    "  Header always set Strict-Transport-Security \"max-age=31536000\" \"expr=%{HTTPS} == 'on' || %{HTTP:X-Forwarded-Proto} == 'https'\"",
+    "</IfModule>",
+)
+
+
 def htaccess(redirs, ouvertes=("fr",)):
     """.htaccess de production pour Hostpoint (Apache), dans cet ordre :
+    0. en-têtes de sécurité (mod_headers, sous garde IfModule), sur toutes les réponses, redirections comprises ;
     1. page d'erreur ;
     2. racine : vers le français seul, ou selon la langue du navigateur dès que plusieurs langues sont ouvertes (racine) ;
     3. une 301 par ancienne adresse ;
@@ -142,6 +159,7 @@ def htaccess(redirs, ouvertes=("fr",)):
     base = f"https://{HOTE}"
     lignes = ["# Généré par build.py : ne pas modifier à la main.",
               "ErrorDocument 404 /404.html",
+              *SECURITE,
               "RewriteEngine On",
               *racine(ouvertes),
               "# Anciennes adresses : avec ou sans barre finale, ancre conservée (NE), directement en HTTPS sur l'hôte canonique.",

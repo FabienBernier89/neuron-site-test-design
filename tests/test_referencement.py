@@ -131,6 +131,20 @@ class TestHtaccessProduction(unittest.TestCase):
         self.assertEqual(ouverts, [])
         self.assertIn('Header set Cache-Control "public, max-age=2592000"', texte)  # images (sans empreinte) : un mois
 
+    def test_entetes_de_securite_avant_les_redirections(self):
+        """Demande de l'infra du 11/12/2026 : bloc mod_headers sous garde, avant RewriteEngine, HSTS sans includeSubDomains."""
+        debut = self.index("<IfModule mod_headers.c>")
+        moteur = self.index("RewriteEngine On")
+        self.assertLess(debut, moteur)
+        self.assertEqual(self.lignes[debut + 1:debut + 6], [
+            '  Header always set X-Content-Type-Options "nosniff"',
+            '  Header always set X-Frame-Options "SAMEORIGIN"',
+            '  Header always set Referrer-Policy "strict-origin-when-cross-origin"',
+            "  Header always set Strict-Transport-Security \"max-age=31536000\" "
+            "\"expr=%{HTTPS} == 'on' || %{HTTP:X-Forwarded-Proto} == 'https'\"",
+            "</IfModule>"])
+        self.assertNotIn("includeSubDomains", "\n".join(self.lignes))
+
 
 class TestDonneesStructurees(unittest.TestCase):
     """3 et 8. JSON-LD de toutes les pages : JSON valide, @context partout, une seule définition de Neur.on, datée."""
