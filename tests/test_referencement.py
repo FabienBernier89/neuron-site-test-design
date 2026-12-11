@@ -203,6 +203,30 @@ class TestDonneesStructurees(unittest.TestCase):
             if not any(t in h for t in ('"BlogPosting"', '"Article"', '"NewsArticle"')):
                 self.assertIn(build.date_page(p), dates, p or "accueil")  # même source que le sitemap
 
+    def test_aucun_evenement_sans_date_ni_lieu(self):
+        """4. Search Console (rapport « Événements », novembre 2026) : aucun nœud Event sans startDate ou location ;
+        les événements passés cités par les articles du blog restent nommés, en simple sujet (Thing)."""
+        sujets = set()
+        for mode, pages in self.pages.items():
+            for p, h in pages.items():
+                for b in (json.loads(x) for x in LD.findall(h)):
+                    for n in self.noeuds(b):
+                        if DS.types(n) & DS.TYPES_EVENEMENT:
+                            self.assertTrue(n.get("startDate") and n.get("location"), (mode, p, n.get("name")))
+                        if "Thing" in DS.types(n):
+                            sujets.add(n.get("name"))
+        for nom in ("AI Days 2025", "LegalTechTalk 2024", "Swiss FinTech Awards 2024", "Weblaw Forum 2024", "Trust Valley Day"):
+            self.assertIn(nom, sujets)
+
+    def test_regle_des_evenements(self):
+        complet = {"@type": "Event", "name": "Salon", "startDate": "2027-03-01", "location": {"@type": "Place", "name": "Berne"}}
+        self.assertEqual(DS.evenements(complet), complet)
+        self.assertEqual(DS.evenements({"@type": "Event", "name": "AI Days 2025"}), {"@type": "Thing", "name": "AI Days 2025"})
+        self.assertEqual(DS.evenements({"@type": ["BusinessEvent"], "name": "X", "startDate": "2024-01-01"})["@type"], "Thing")
+        article = {"@type": "BlogPosting", "about": [{"@type": "Event", "name": "E"}, {"@type": "Place", "name": "Genève"}]}
+        self.assertEqual(DS.evenements(article)["about"], [{"@type": "Thing", "name": "E"}, {"@type": "Place", "name": "Genève"}])
+        self.assertEqual(article["about"][0]["@type"], "Event")  # copie : l'original n'est pas modifié
+
 
 class TestPlanDuSiteDate(unittest.TestCase):
     """4. Chaque <url> du sitemap porte un <lastmod>, la date de la page (date_page)."""

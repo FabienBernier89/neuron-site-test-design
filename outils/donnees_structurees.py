@@ -1,4 +1,4 @@
-"""Données structurées (JSON-LD) d'une page assemblée : trois règles appliquées par build.assembler sur le HTML final.
+"""Données structurées (JSON-LD) d'une page assemblée : quatre règles appliquées par build.assembler sur le HTML final.
 
 1. @context : tout bloc de premier niveau qui n'en a pas reçoit "@context": "https://schema.org" (sans lui, les
    moteurs ignorent le bloc ; c'était le cas du SoftwareApplication de la page Corrext et de trois FAQPage).
@@ -13,6 +13,11 @@
    sous-types (FAQPage, AboutPage, ContactPage, CollectionPage...), Article et ses sous-types (jamais avant leur
    datePublished, jamais à la place d'une date déjà posée). Une page sans aucun de ces nœuds reçoit un bloc WebPage
    minimal : url, nom (son title), langue, dateModified.
+4. Événements sans date ni lieu : un nœud Event (ou sous-type) auquel manque startDate ou location devient un simple
+   sujet ("@type": "Thing", nom et autres propriétés gardés). C'est le cas des événements passés cités dans le « about »
+   des articles du blog repris de la V1 (nom seul) : Google lit tout nœud Event comme un événement à afficher en
+   résultat enrichi et signale startDate et location manquants comme des erreurs critiques (Search Console, rapport
+   « Événements », novembre 2026). Aucune date ni aucun lieu n'est inventé ; un événement complet reste un Event.
 """
 import html as H
 import json
@@ -27,6 +32,11 @@ BLOC = re.compile(r'(<script type="application/ld\+json">)(.*?)(</script>)', re.
 TYPES_PAGE = {"WebPage", "FAQPage", "AboutPage", "ContactPage", "CollectionPage", "ItemPage", "ProfilePage", "QAPage",
               "SearchResultsPage", "CheckoutPage", "MedicalWebPage", "RealEstateListing"}
 TYPES_ARTICLE = {"Article", "BlogPosting", "NewsArticle", "TechArticle", "Report", "ScholarlyArticle", "SocialMediaPosting"}
+# Event et ses sous-types schema.org : ceux que Google contrôle comme des événements
+TYPES_EVENEMENT = {"Event", "BusinessEvent", "ChildrensEvent", "ComedyEvent", "CourseInstance", "DanceEvent", "DeliveryEvent",
+                   "EducationEvent", "EventSeries", "ExhibitionEvent", "Festival", "FoodEvent", "Hackathon", "LiteraryEvent",
+                   "MusicEvent", "PublicationEvent", "SaleEvent", "ScreeningEvent", "SocialEvent", "SportsEvent", "TheaterEvent",
+                   "VisualArtsEvent"}
 
 
 def types(o):
@@ -129,17 +139,29 @@ def date_modification(blocs, date, url, titre):
     return blocs
 
 
+def evenements(o):
+    """Copie de o où chaque événement sans startDate ou sans location devient un simple sujet ("@type": "Thing")."""
+    if isinstance(o, dict):
+        copie = {k: evenements(v) for k, v in o.items()}
+        if types(o) & TYPES_EVENEMENT and not (o.get("startDate") and o.get("location")):
+            copie["@type"] = "Thing"
+        return copie
+    if isinstance(o, list):
+        return [evenements(v) for v in o]
+    return o
+
+
 def ecrire(bloc):
     """Bloc JSON-LD sérialisé pour un <script> (« </ » échappé)."""
     return json.dumps(bloc, ensure_ascii=False).replace("</", "<\\/")
 
 
 def normaliser(html, page, date):
-    """Applique les trois règles aux blocs JSON-LD de la page (chemin publié « corrext/ », « » pour l'accueil).
+    """Applique les quatre règles aux blocs JSON-LD de la page (chemin publié « corrext/ », « » pour l'accueil).
     date : AAAA-MM-JJ, ou None pour ne poser aucune date (page 404). Les blocs inchangés gardent leur texte."""
     trouves = list(BLOC.finditer(html))
     origine = [json.loads(m.group(2)) for m in trouves]
-    blocs = organisation([contexte(json.loads(m.group(2))) for m in trouves])
+    blocs = organisation([evenements(contexte(json.loads(m.group(2)))) for m in trouves])
     if date:
         titre = re.search(r"<title>(.*?)</title>", html, re.S)
         blocs = date_modification(blocs, date, "https://neur-on.ai/fr/" + page, H.unescape(titre.group(1)) if titre else "")
