@@ -13,6 +13,7 @@ from unittest import mock
 ICI = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ICI))
 import build  # noqa: E402
+import redirections  # noqa: E402
 from outils import post  # noqa: E402
 from tests import support  # noqa: E402
 
@@ -175,7 +176,9 @@ class TestPolices(unittest.TestCase):
                 filtre = None
             elif ligne.startswith("Header "):
                 self.assertEqual(ouverts, ["<IfModule mod_headers.c>"], ligne)  # jamais hors du garde-fou
-                if filtre is None:  # hors FilesMatch : seulement un en-tête réservé à certaines réponses (Vary de la racine)
+                if filtre is None:  # hors FilesMatch : un en-tête réservé à certaines réponses (Vary de la racine), ou
+                    if ligne in {l.strip() for l in redirections.SECURITE}:  # un en-tête de sécurité, voulu partout
+                        continue
                     self.assertRegex(ligne, r" env=[A-Z_]+$")
                     continue
                 blocs.setdefault(filtre, []).append(ligne)

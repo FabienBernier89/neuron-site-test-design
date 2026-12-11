@@ -125,6 +125,36 @@ DirectoryIndex index.html
                 self.assertEqual((statut, location), (301, cible))
                 self.assertNotIn("Accept-Language", vary)
 
+    def entetes(self, chemin, https=True):
+        """(statut, en-têtes) d'une requête sur l'hôte canonique ; https : HTTPS terminé par un proxy (X-Forwarded-Proto)."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", chemin, headers={"Host": "neur-on.ai", "Accept-Language": "fr-CH",
+                                         **({"X-Forwarded-Proto": "https"} if https else {})})
+        r = c.getresponse()
+        r.read()
+        c.close()
+        return r.status, {k.lower(): v for k, v in r.getheaders()}
+
+    def test_entetes_de_securite(self):
+        """Demande de l'infra du 11/12/2026 : quatre en-têtes sur les pages, la racine redirigée, les anciennes adresses
+        et un dossier de langue qui a son propre .htaccess ; HSTS sans includeSubDomains."""
+        attendus = {"x-content-type-options": "nosniff", "x-frame-options": "SAMEORIGIN",
+                    "referrer-policy": "strict-origin-when-cross-origin", "strict-transport-security": "max-age=31536000"}
+        for chemin, statut in (("/en/", 200), ("/", 302), ("/about/", 301), ("/de/ueber-uns/", 200), ("/xyz/", 404)):
+            with self.subTest(chemin=chemin):
+                obtenu, entetes = self.entetes(chemin)
+                self.assertEqual(obtenu, statut)
+                for nom, valeur in attendus.items():
+                    self.assertEqual(entetes.get(nom), valeur, nom)
+
+    def test_hsts_seulement_en_https(self):
+        """En HTTP simple, la réponse (301 vers HTTPS) porte les trois autres en-têtes, pas HSTS (sans effet en HTTP)."""
+        statut, entetes = self.entetes("/en/", https=False)
+        self.assertEqual(statut, 301)
+        self.assertNotIn("strict-transport-security", entetes)
+        self.assertEqual(entetes.get("x-content-type-options"), "nosniff")
+        self.assertEqual(entetes.get("x-frame-options"), "SAMEORIGIN")
+
 
 if __name__ == "__main__":
     unittest.main()
